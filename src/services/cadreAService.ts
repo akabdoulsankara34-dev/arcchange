@@ -248,6 +248,27 @@ export async function loadPublishedCadreABank(options: {
     };
   }
 
+  // Quota control: reuse fresh cache (< 30 min) without even reading the manifest doc
+  if (!options.forceRefresh && cached && cached.questions.length > 0) {
+    const savedMs = new Date(cached.savedAtIso).getTime();
+    if (Number.isFinite(savedMs) && Date.now() - savedMs < 30 * 60 * 1000) {
+      return {
+        manifest: {
+          ...DEFAULT_MANIFEST,
+          totalQuestions: cached.questions.length,
+          publishedQuestions: cached.questions.length,
+          totalBatches: cached.batches.length,
+          version: cached.version,
+          updatedAtIso: cached.savedAtIso,
+        },
+        questions: cached.questions,
+        batches: cached.batches,
+        fromCache: true,
+        sourceMode: 'cloud',
+      };
+    }
+  }
+
   const manifest = await fetchCadreAManifest();
   if (
     !options.forceRefresh &&
@@ -255,6 +276,10 @@ export async function loadPublishedCadreABank(options: {
     cached.version === manifest.version &&
     cached.questions.length > 0
   ) {
+    writeCache({
+      ...cached,
+      savedAtIso: new Date().toISOString(),
+    });
     return {
       manifest,
       questions: cached.questions,
@@ -737,6 +762,20 @@ export async function deleteCadreABatchLot(
 
 // --- Private Candidate Progress & Attempts Sync (Google-authenticated users) ---
 
+export function computeCadreAProgressSignature(progress: CadreAProgress): string {
+  const entries = Object.values(progress.questionStats);
+  let totalAttempts = 0;
+  let totalCorrect = 0;
+  let latestIso = '';
+  for (const st of entries) {
+    totalAttempts += st.attempts;
+    totalCorrect += st.correct;
+    if (st.lastAttemptIso > latestIso) latestIso = st.lastAttemptIso;
+  }
+  const bookmarksKey = progress.bookmarks.slice(0, 300).join(',');
+  return `${entries.length}|${totalAttempts}|${totalCorrect}|${latestIso}|${bookmarksKey}`;
+}
+
 export async function pushCadreAProgressToCloud(
   uid: string,
   progress: CadreAProgress
@@ -845,7 +884,7 @@ export async function pullAndMergeCadreAProgress(
 
   try {
     const snap = await getDocs(
-      query(collection(db, 'users', uid, 'cadre_a_attempts'), limit(50))
+      query(collection(db, 'users', uid, 'cadre_a_attempts'), limit(30))
     );
     cloudAttempts = snap.docs.map((d) => {
       const data = d.data();

@@ -38,6 +38,14 @@ const DAILY_Q_KEY = 'concours_plus_daily_q_status_v1';
 const DAILY_C_KEY = 'concours_plus_daily_c_status_v1';
 const CACHE_NOTIFS_KEY = 'concours_plus_notif_cloud_cache_v1';
 const CACHE_SETTINGS_KEY = 'concours_plus_notif_settings_cache_v1';
+const CACHE_DAILY_OVERRIDE_PREFIX = 'concours_plus_daily_override_cache_v1_';
+const CACHE_PUSH_SUBS_KEY = 'concours_plus_push_subs_cache_v1';
+
+// Quota-control TTLs (avoids redundant Firestore reads on reloads and tab switches)
+const NOTIFS_TTL_MS = 15 * 60 * 1000; // 15 min
+const SETTINGS_TTL_MS = 30 * 60 * 1000; // 30 min
+const DAILY_OVERRIDE_TTL_MS = 30 * 60 * 1000; // 30 min
+const PUSH_SUBS_TTL_MS = 5 * 60 * 1000; // 5 min
 
 // --- Local storage helpers (works for SaaS code subscribers & offline PWA) ---
 
@@ -173,7 +181,27 @@ function mapNotificationDoc(id: string, data: Record<string, unknown>): AppNotif
   };
 }
 
-export async function fetchPublishedNotifications(): Promise<AppNotification[]> {
+export async function fetchPublishedNotifications(
+  options: { forceRefresh?: boolean } = {}
+): Promise<AppNotification[]> {
+  if (!options.forceRefresh) {
+    try {
+      const cached = localStorage.getItem(CACHE_NOTIFS_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached) as { savedAt?: number; items?: AppNotification[] };
+        if (
+          Array.isArray(parsed.items) &&
+          typeof parsed.savedAt === 'number' &&
+          Date.now() - parsed.savedAt < NOTIFS_TTL_MS
+        ) {
+          return parsed.items;
+        }
+      }
+    } catch {
+      // Ignore cache read error
+    }
+  }
+
   try {
     const q = query(
       collection(db, 'notifications'),
@@ -274,6 +302,11 @@ export async function saveAdminNotification(input: {
     } else {
       await setDoc(doc(db, 'notifications', cleanId), payload);
     }
+    try {
+      localStorage.removeItem(CACHE_NOTIFS_KEY);
+    } catch {
+      // Ignore
+    }
     return {
       ...payload,
       origin: 'cloud',
@@ -287,12 +320,40 @@ export async function deleteAdminNotification(id: string): Promise<void> {
   const path = `notifications/${id}`;
   try {
     await deleteDoc(doc(db, 'notifications', id));
+    try {
+      localStorage.removeItem(CACHE_NOTIFS_KEY);
+    } catch {
+      // Ignore
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 
-export async function fetchNotificationSettings(): Promise<NotificationSettings> {
+export async function fetchNotificationSettings(
+  options: { forceRefresh?: boolean } = {}
+): Promise<NotificationSettings> {
+  if (!options.forceRefresh) {
+    try {
+      const cached = localStorage.getItem(CACHE_SETTINGS_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached) as {
+          savedAt?: number;
+          data?: NotificationSettings;
+        };
+        if (
+          parsed.data &&
+          typeof parsed.savedAt === 'number' &&
+          Date.now() - parsed.savedAt < SETTINGS_TTL_MS
+        ) {
+          return parsed.data;
+        }
+      }
+    } catch {
+      // Ignore cache read error
+    }
+  }
+
   try {
     const snap = await getDoc(doc(db, 'notification_settings', 'global'));
     if (snap.exists()) {
@@ -321,7 +382,10 @@ export async function fetchNotificationSettings(): Promise<NotificationSettings>
         updatedAtIso: String(d.updatedAtIso || new Date().toISOString()),
       };
       try {
-        localStorage.setItem(CACHE_SETTINGS_KEY, JSON.stringify(merged));
+        localStorage.setItem(
+          CACHE_SETTINGS_KEY,
+          JSON.stringify({ savedAt: Date.now(), data: merged })
+        );
       } catch {
         // Ignore
       }
@@ -330,7 +394,13 @@ export async function fetchNotificationSettings(): Promise<NotificationSettings>
   } catch {
     try {
       const cached = localStorage.getItem(CACHE_SETTINGS_KEY);
-      if (cached) return JSON.parse(cached) as NotificationSettings;
+      if (cached) {
+        const parsed = JSON.parse(cached) as
+          | NotificationSettings
+          | { savedAt?: number; data?: NotificationSettings };
+        if ('data' in parsed && parsed.data) return parsed.data;
+        if ('id' in parsed) return parsed as NotificationSettings;
+      }
     } catch {
       // Ignore
     }
@@ -371,7 +441,10 @@ export async function saveNotificationSettings(
       updatedAt: serverTimestamp(),
     });
     try {
-      localStorage.setItem(CACHE_SETTINGS_KEY, JSON.stringify(clean));
+      localStorage.setItem(
+        CACHE_SETTINGS_KEY,
+        JSON.stringify({ savedAt: Date.now(), data: clean })
+      );
     } catch {
       // Ignore
     }
@@ -382,13 +455,46 @@ export async function saveNotificationSettings(
 }
 
 export async function fetchDailyContentOverride(
-  dateKey = getTodayKeyGmt()
+  dateKey = getTodayKeyGmt(),
+  options: { forceRefresh?: boolean } = {}
 ): Promise<DailyContentOverride | null> {
+  const cacheKey = `${CACHE_DAILY_OVERRIDE_PREFIX}${dateKey}`;
+  if (!options.forceRefresh) {
+    try {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached) as {
+          savedAt?: number;
+          data?: DailyContentOverride | null;
+        };
+        if (
+          typeof parsed.savedAt === 'number' &&
+          Date.now() - parsed.savedAt < DAILY_OVERRIDE_TTL_MS &&
+          'data' in parsed
+        ) {
+          return parsed.data ?? null;
+        }
+      }
+    } catch {
+      // Ignore cache read error
+    }
+  }
+
   try {
     const snap = await getDoc(doc(db, 'daily_content', dateKey));
-    if (!snap.exists()) return null;
+    if (!snap.exists()) {
+      try {
+        localStorage.setItem(
+          cacheKey,
+          JSON.stringify({ savedAt: Date.now(), data: null })
+        );
+      } catch {
+        // Ignore
+      }
+      return null;
+    }
     const d = snap.data() as Record<string, unknown>;
-    return {
+    const override: DailyContentOverride = {
       dateKey,
       dailyQuestionId: String(d.dailyQuestionId || ''),
       dailyQuestionNote: String(d.dailyQuestionNote || ''),
@@ -415,7 +521,25 @@ export async function fetchDailyContentOverride(
       updatedBy: String(d.updatedBy || 'admin'),
       updatedAtIso: String(d.updatedAtIso || new Date().toISOString()),
     };
+    try {
+      localStorage.setItem(
+        cacheKey,
+        JSON.stringify({ savedAt: Date.now(), data: override })
+      );
+    } catch {
+      // Ignore
+    }
+    return override;
   } catch {
+    try {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached) as { data?: DailyContentOverride | null };
+        if ('data' in parsed) return parsed.data ?? null;
+      }
+    } catch {
+      // Ignore
+    }
     return null;
   }
 }
@@ -459,16 +583,47 @@ export async function saveDailyContentOverride(
       ...clean,
       updatedAt: serverTimestamp(),
     });
+    try {
+      localStorage.setItem(
+        `${CACHE_DAILY_OVERRIDE_PREFIX}${clean.dateKey}`,
+        JSON.stringify({ savedAt: Date.now(), data: clean })
+      );
+    } catch {
+      // Ignore
+    }
     return clean;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
-export async function fetchCloudPushSubscriptions(): Promise<CloudPushSubscription[]> {
+export async function fetchCloudPushSubscriptions(
+  options: { forceRefresh?: boolean } = {}
+): Promise<CloudPushSubscription[]> {
+  if (!options.forceRefresh) {
+    try {
+      const cached = localStorage.getItem(CACHE_PUSH_SUBS_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached) as {
+          savedAt?: number;
+          items?: CloudPushSubscription[];
+        };
+        if (
+          Array.isArray(parsed.items) &&
+          typeof parsed.savedAt === 'number' &&
+          Date.now() - parsed.savedAt < PUSH_SUBS_TTL_MS
+        ) {
+          return parsed.items;
+        }
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
   try {
-    const snap = await getDocs(query(collection(db, 'push_subscriptions'), limit(500)));
-    return snap.docs.map((d) => {
+    const snap = await getDocs(query(collection(db, 'push_subscriptions'), limit(200)));
+    const items: CloudPushSubscription[] = snap.docs.map((d) => {
       const data = d.data() as Record<string, unknown>;
       return {
         id: d.id,
@@ -478,7 +633,7 @@ export async function fetchCloudPushSubscriptions(): Promise<CloudPushSubscripti
         auth: String(data.auth || ''),
         topics: Array.isArray(data.topics)
           ? (data.topics as NotificationCategory[])
-          : ['question_du_jour', 'defi_quotidien', 'rappel', 'actualite'],
+          : (['question_du_jour', 'defi_quotidien', 'rappel', 'actualite'] as NotificationCategory[]),
         reminderHourGmt: Number(data.reminderHourGmt ?? 7),
         followUpEnabled:
           typeof data.followUpEnabled === 'boolean' ? data.followUpEnabled : true,
@@ -492,6 +647,15 @@ export async function fetchCloudPushSubscriptions(): Promise<CloudPushSubscripti
         updatedAtIso: String(data.updatedAtIso || ''),
       };
     });
+    try {
+      localStorage.setItem(
+        CACHE_PUSH_SUBS_KEY,
+        JSON.stringify({ savedAt: Date.now(), items })
+      );
+    } catch {
+      // Ignore
+    }
+    return items;
   } catch {
     return [];
   }

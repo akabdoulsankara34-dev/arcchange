@@ -36,6 +36,13 @@ import {
   type PushAuthDeps,
   type StoredPushSubscription,
 } from './lib/pushService.ts';
+import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import {
+  getExamAttemptsForFirebaseUid,
+  getOrCreateUser,
+  getRemindersForFirebaseUid,
+  recordExamAttemptSql,
+} from './src/db/repository.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -1004,6 +1011,87 @@ async function startServer() {
     } catch (err) {
       console.error('Push dispatch error:', err instanceof Error ? err.message : 'unknown');
       res.status(500).json({ error: 'Erreur lors de la diffusion automatique.' });
+    }
+  });
+
+  // --- Cloud SQL (PostgreSQL) Complement Routes (protected by Firebase ID token) ---
+  app.post('/api/sql/me/sync', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email ?? '';
+      const displayName =
+        typeof req.body?.displayName === 'string'
+          ? req.body.displayName
+          : req.user!.name;
+      const userRow = await getOrCreateUser(uid, email, displayName);
+      res.json({ ok: true, userId: userRow.id, uid: userRow.uid });
+    } catch (error) {
+      console.error('SQL user sync route error:', error);
+      res.status(500).json({ error: 'Database query failed. Please try again later.' });
+    }
+  });
+
+  app.get('/api/sql/attempts', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const uid = req.user!.uid;
+      const rows = await getExamAttemptsForFirebaseUid(uid, 50);
+      res.json({ attempts: rows });
+    } catch (error) {
+      console.error('SQL attempts fetch error:', error);
+      res.status(500).json({ error: 'Database query failed. Please try again later.' });
+    }
+  });
+
+  app.post('/api/sql/attempts', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email ?? '';
+      const body = req.body as Record<string, unknown>;
+      const attemptKey = typeof body.attemptKey === 'string' ? body.attemptKey.trim() : '';
+      const title = typeof body.title === 'string' ? body.title.trim() : '';
+      const totalQuestions = Number(body.totalQuestions);
+      const correctCount = Number(body.correctCount);
+      const scoreOutOf20 = Number(body.scoreOutOf20);
+      const durationSeconds = Number(body.durationSeconds || 0);
+      const dateIso =
+        typeof body.dateIso === 'string' && body.dateIso.length >= 10
+          ? body.dateIso
+          : new Date().toISOString();
+
+      if (!attemptKey || !title || !Number.isFinite(totalQuestions) || totalQuestions <= 0) {
+        res.status(400).json({ error: 'Données de tentative invalides.' });
+        return;
+      }
+
+      const saved = await recordExamAttemptSql({
+        uid,
+        email,
+        displayName: req.user!.name,
+        attemptKey,
+        module: typeof body.module === 'string' ? body.module : 'general',
+        mode: typeof body.mode === 'string' ? body.mode : 'sprint',
+        title,
+        totalQuestions,
+        correctCount: Number.isFinite(correctCount) ? correctCount : 0,
+        scoreOutOf20: Number.isFinite(scoreOutOf20) ? scoreOutOf20 : 0,
+        durationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : 0,
+        dateIso,
+      });
+      res.status(saved ? 201 : 200).json({ ok: true, attempt: saved });
+    } catch (error) {
+      console.error('SQL attempt write error:', error);
+      res.status(500).json({ error: 'Database query failed. Please try again later.' });
+    }
+  });
+
+  app.get('/api/sql/reminders', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const uid = req.user!.uid;
+      const rows = await getRemindersForFirebaseUid(uid);
+      res.json({ reminders: rows });
+    } catch (error) {
+      console.error('SQL reminders fetch error:', error);
+      res.status(500).json({ error: 'Database query failed. Please try again later.' });
     }
   });
 

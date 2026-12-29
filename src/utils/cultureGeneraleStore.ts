@@ -186,7 +186,31 @@ export function loadCachedCgUnpublishedIds(): string[] {
   }
 }
 
-export async function fetchCgUnpublishedIds(): Promise<string[]> {
+const CG_PUB_TTL_MS = 60 * 60 * 1000; // 60 min
+
+export async function fetchCgUnpublishedIds(
+  options: { forceRefresh?: boolean } = {}
+): Promise<string[]> {
+  if (!options.forceRefresh) {
+    try {
+      const raw = localStorage.getItem(CG_PUB_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<CgPublicationConfig> & {
+          cachedAtMs?: number;
+        };
+        if (
+          Array.isArray(parsed.unpublishedIds) &&
+          typeof parsed.cachedAtMs === 'number' &&
+          Date.now() - parsed.cachedAtMs < CG_PUB_TTL_MS
+        ) {
+          return parsed.unpublishedIds;
+        }
+      }
+    } catch {
+      // Ignore cache read error
+    }
+  }
+
   try {
     const snap = await getDoc(doc(db, 'cg_config', 'publication'));
     if (snap.exists()) {
@@ -201,6 +225,7 @@ export async function fetchCgUnpublishedIds(): Promise<string[]> {
             id: 'publication',
             unpublishedIds: ids,
             updatedAtIso: String(data.updatedAtIso || new Date().toISOString()),
+            cachedAtMs: Date.now(),
           })
         );
       } catch {
@@ -208,7 +233,21 @@ export async function fetchCgUnpublishedIds(): Promise<string[]> {
       }
       return ids;
     }
-    return loadCachedCgUnpublishedIds();
+    const fallback = loadCachedCgUnpublishedIds();
+    try {
+      localStorage.setItem(
+        CG_PUB_CACHE_KEY,
+        JSON.stringify({
+          id: 'publication',
+          unpublishedIds: fallback,
+          updatedAtIso: new Date().toISOString(),
+          cachedAtMs: Date.now(),
+        })
+      );
+    } catch {
+      // Ignore storage quota
+    }
+    return fallback;
   } catch {
     return loadCachedCgUnpublishedIds();
   }
@@ -239,6 +278,7 @@ export async function saveCgUnpublishedIds(ids: string[]): Promise<string[]> {
           id: 'publication',
           unpublishedIds: clean,
           updatedAtIso: nowIso,
+          cachedAtMs: Date.now(),
         })
       );
     } catch {

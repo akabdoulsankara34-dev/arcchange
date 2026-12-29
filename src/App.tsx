@@ -28,12 +28,14 @@ import { ALL_CG_QUESTIONS, CG_QUESTION_BY_ID } from './data/cultureGenerale';
 import { CG_SESSION_SUBJECT_MAP } from './data/cultureGeneraleSubjects';
 import { auth, signInWithGoogle, signOutUser } from './firebase';
 import {
+  computeCadreAProgressSignature,
   loadPublishedCadreABank,
   pullAndMergeCadreAProgress,
   pushCadreAAttemptToCloud,
   pushCadreAProgressToCloud,
 } from './services/cadreAService';
 import {
+  computeProgressSignature,
   pullAndMergeCloudProgress,
   pushAttemptToCloud,
   pushProgressToCloud,
@@ -220,9 +222,18 @@ export default function App() {
   cadreAProgressRef.current = cadreAProgress;
   const syncTimerRef = useRef<number | null>(null);
   const cadreASyncTimerRef = useRef<number | null>(null);
+  const lastSyncedProgressSigRef = useRef<string | null>(null);
+  const lastSyncedCadreASigRef = useRef<string | null>(null);
+  const cadreAProgressSyncedUidRef = useRef<string | null>(null);
+  const pendingProgressPushRef = useRef<UserProgress | null>(null);
+  const pendingCadreAPushRef = useRef<CadreAProgress | null>(null);
 
   const runCloudPush = useCallback(
-    async (targetUser: User, stateToSync: UserProgress) => {
+    async (targetUser: User, stateToSync: UserProgress, force = false) => {
+      const sig = computeProgressSignature(stateToSync);
+      if (!force && lastSyncedProgressSigRef.current === sig) {
+        return;
+      }
       setSyncStatus('syncing');
       try {
         await pushProgressToCloud(
@@ -230,6 +241,8 @@ export default function App() {
           targetUser.displayName || targetUser.email?.split('@')[0] || 'Candidat',
           stateToSync
         );
+        lastSyncedProgressSigRef.current = sig;
+        pendingProgressPushRef.current = null;
         setSyncStatus('synced');
         setLastSyncIso(new Date().toISOString());
       } catch {
@@ -246,9 +259,38 @@ export default function App() {
 
     let cancelled = false;
     if (saasSession.token.startsWith('firestore:')) {
+      // Quota control: verify cloud license at most once every 30 minutes per code
+      const checkKey = 'concours_plus_license_check_v1';
+      try {
+        const raw = localStorage.getItem(checkKey);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { code?: string; checkedAtMs?: number };
+          if (
+            parsed.code === saasSession.license.code &&
+            typeof parsed.checkedAtMs === 'number' &&
+            Date.now() - parsed.checkedAtMs < 30 * 60 * 1000
+          ) {
+            return;
+          }
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
       void verifyCloudLicense(saasSession.license.code)
         .then((res) => {
           if (cancelled) return;
+          try {
+            localStorage.setItem(
+              checkKey,
+              JSON.stringify({
+                code: saasSession.license.code,
+                checkedAtMs: Date.now(),
+              })
+            );
+          } catch {
+            // Ignore storage errors
+          }
           if (!res.valid) {
             clearStoredSubscriberSession();
             setSaasSession(null);
@@ -310,39 +352,59 @@ export default function App() {
     };
   }, [saasSession?.token]);
 
-  // Auth listener + initial Cloud pull/merge on login
+  // Auth listener + quota-friendly Cloud pull/merge (skips redundant writes & lazy-loads Cadre A)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
       if (!nextUser) {
         setSyncStatus('idle');
+        lastSyncedProgressSigRef.current = null;
+        lastSyncedCadreASigRef.current = null;
+        cadreAProgressSyncedUidRef.current = null;
         return;
       }
       setSyncStatus('syncing');
       try {
+        const beforeSig = computeProgressSignature(progressRef.current);
         const merged = await pullAndMergeCloudProgress(
           nextUser.uid,
           progressRef.current
         );
+        const mergedSig = computeProgressSignature(merged);
         saveProgress(merged);
         setProgress(merged);
-        await pushProgressToCloud(
-          nextUser.uid,
-          nextUser.displayName || nextUser.email?.split('@')[0] || 'Candidat',
-          merged
-        );
+
+        // Only write back to Firestore if local data differs from merged cloud state
+        if (mergedSig !== beforeSig || lastSyncedProgressSigRef.current === null) {
+          if (mergedSig !== lastSyncedProgressSigRef.current) {
+            // Track merged state so subsequent identical reloads skip the write
+            const cloudPullFlagKey = `concours_plus_pushed_sig_${nextUser.uid}`;
+            const prevPushedSig = (() => {
+              try {
+                return localStorage.getItem(cloudPullFlagKey);
+              } catch {
+                return null;
+              }
+            })();
+
+            if (prevPushedSig !== mergedSig) {
+              await pushProgressToCloud(
+                nextUser.uid,
+                nextUser.displayName || nextUser.email?.split('@')[0] || 'Candidat',
+                merged
+              );
+              try {
+                localStorage.setItem(cloudPullFlagKey, mergedSig);
+              } catch {
+                // Ignore
+              }
+            }
+          }
+        }
+        lastSyncedProgressSigRef.current = mergedSig;
         setSyncStatus('synced');
         setLastSyncIso(new Date().toISOString());
-
-        // Merge Cadre A progress privately when signed in
-        const mergedCadreA = await pullAndMergeCadreAProgress(
-          nextUser.uid,
-          cadreAProgressRef.current
-        );
-        saveCadreAProgress(mergedCadreA);
-        setCadreAProgress(mergedCadreA);
-        await pushCadreAProgressToCloud(nextUser.uid, mergedCadreA);
       } catch {
         setSyncStatus('error');
       }
@@ -376,8 +438,57 @@ export default function App() {
     }
   }, [activeView, cadreALoadedOnce, cadreALoading, refreshCadreABank]);
 
-  // Single-read sync of Culture Générale publication manifest (1 read cached in localStorage)
+  // Lazy-load & merge private Cadre A progress only when the signed-in user opens Cadre A
   useEffect(() => {
+    if (activeView !== 'cadre-a' || !user) return;
+    if (cadreAProgressSyncedUidRef.current === user.uid) return;
+    cadreAProgressSyncedUidRef.current = user.uid;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const mergedCadreA = await pullAndMergeCadreAProgress(
+          user.uid,
+          cadreAProgressRef.current
+        );
+        if (cancelled) return;
+        const mergedSig = computeCadreAProgressSignature(mergedCadreA);
+        saveCadreAProgress(mergedCadreA);
+        setCadreAProgress(mergedCadreA);
+
+        const flagKey = `concours_plus_cadre_a_sig_${user.uid}`;
+        const prevSig = (() => {
+          try {
+            return localStorage.getItem(flagKey);
+          } catch {
+            return null;
+          }
+        })();
+        if (prevSig !== mergedSig && Object.keys(mergedCadreA.questionStats).length > 0) {
+          await pushCadreAProgressToCloud(user.uid, mergedCadreA);
+          try {
+            localStorage.setItem(flagKey, mergedSig);
+          } catch {
+            // Ignore
+          }
+        }
+        lastSyncedCadreASigRef.current = mergedSig;
+      } catch {
+        // Keep local Cadre A progress usable offline
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeView, user]);
+
+  const hasAppAccessEarly =
+    Boolean(saasSession) || (Boolean(adminToken) && adminPreviewAccess);
+
+  // Single-read sync of Culture Générale publication manifest (cached 60 min, only after login)
+  useEffect(() => {
+    if (!hasAppAccessEarly) return;
     let cancelled = false;
     void fetchCgUnpublishedIds().then((ids) => {
       if (!cancelled) setCgUnpublishedIds(ids);
@@ -385,7 +496,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [hasAppAccessEarly]);
 
   const publishedCgQuestions = useMemo(() => {
     const blocked = new Set(cgUnpublishedIds);
@@ -395,12 +506,28 @@ export default function App() {
   const scheduleCadreACloudSync = useCallback(
     (nextState: CadreAProgress) => {
       if (!user) return;
+      const sig = computeCadreAProgressSignature(nextState);
+      if (lastSyncedCadreASigRef.current === sig) return;
+      pendingCadreAPushRef.current = nextState;
       if (cadreASyncTimerRef.current !== null) {
         window.clearTimeout(cadreASyncTimerRef.current);
       }
       cadreASyncTimerRef.current = window.setTimeout(() => {
-        void pushCadreAProgressToCloud(user.uid, nextState);
-      }, 1500);
+        cadreASyncTimerRef.current = null;
+        const toSave = pendingCadreAPushRef.current;
+        if (!toSave) return;
+        const saveSig = computeCadreAProgressSignature(toSave);
+        if (lastSyncedCadreASigRef.current === saveSig) return;
+        void pushCadreAProgressToCloud(user.uid, toSave).then(() => {
+          lastSyncedCadreASigRef.current = saveSig;
+          pendingCadreAPushRef.current = null;
+          try {
+            localStorage.setItem(`concours_plus_cadre_a_sig_${user.uid}`, saveSig);
+          } catch {
+            // Ignore
+          }
+        }).catch(() => undefined);
+      }, 8000);
     },
     [user]
   );
@@ -413,15 +540,56 @@ export default function App() {
   const scheduleCloudSync = useCallback(
     (nextState: UserProgress) => {
       if (!user) return;
+      const sig = computeProgressSignature(nextState);
+      if (lastSyncedProgressSigRef.current === sig) return;
+      pendingProgressPushRef.current = nextState;
       if (syncTimerRef.current !== null) {
         window.clearTimeout(syncTimerRef.current);
       }
       syncTimerRef.current = window.setTimeout(() => {
-        void runCloudPush(user, nextState);
-      }, 1500);
+        syncTimerRef.current = null;
+        const toSave = pendingProgressPushRef.current;
+        if (!toSave) return;
+        void runCloudPush(user, toSave);
+      }, 8000);
     },
     [user, runCloudPush]
   );
+
+  // Flush any debounced cloud writes when the user hides/leaves the tab
+  useEffect(() => {
+    const flushPendingWrites = () => {
+      if (!user) return;
+      if (pendingProgressPushRef.current) {
+        if (syncTimerRef.current !== null) {
+          window.clearTimeout(syncTimerRef.current);
+          syncTimerRef.current = null;
+        }
+        void runCloudPush(user, pendingProgressPushRef.current);
+      }
+      if (pendingCadreAPushRef.current) {
+        if (cadreASyncTimerRef.current !== null) {
+          window.clearTimeout(cadreASyncTimerRef.current);
+          cadreASyncTimerRef.current = null;
+        }
+        const toSave = pendingCadreAPushRef.current;
+        const saveSig = computeCadreAProgressSignature(toSave);
+        pendingCadreAPushRef.current = null;
+        if (lastSyncedCadreASigRef.current !== saveSig) {
+          void pushCadreAProgressToCloud(user.uid, toSave).then(() => {
+            lastSyncedCadreASigRef.current = saveSig;
+          }).catch(() => undefined);
+        }
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingWrites();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [user, runCloudPush]);
 
   const reviewCount = useMemo(() => {
     return Object.values(progress.questionStats).filter(
@@ -429,12 +597,12 @@ export default function App() {
     ).length;
   }, [progress.questionStats]);
 
-  const refreshNotificationsData = useCallback(async () => {
+  const refreshNotificationsData = useCallback(async (forceRefresh = false) => {
     try {
       const [items, sett, override] = await Promise.all([
-        fetchPublishedNotifications(),
-        fetchNotificationSettings(),
-        fetchDailyContentOverride(todayKey),
+        fetchPublishedNotifications({ forceRefresh }),
+        fetchNotificationSettings({ forceRefresh }),
+        fetchDailyContentOverride(todayKey, { forceRefresh }),
       ]);
       setCloudNotifications(items);
       setNotifSettings(sett);
@@ -445,11 +613,12 @@ export default function App() {
   }, [todayKey]);
 
   useEffect(() => {
-    void refreshNotificationsData();
     void getCurrentBrowserPushSubscription().then((sub) => {
       setPushEnabled(Boolean(sub));
     });
-  }, [refreshNotificationsData]);
+    if (!hasAppAccessEarly) return;
+    void refreshNotificationsData(false);
+  }, [hasAppAccessEarly, refreshNotificationsData]);
 
   const dailyQuestionData = useMemo(
     () => getDailyQuestion(todayKey, dailyOverride),
@@ -1055,7 +1224,7 @@ export default function App() {
       cgUnpublishedIds={cgUnpublishedIds}
       onCgPublicationChanged={(nextIds) => setCgUnpublishedIds(nextIds)}
       onCadreABankChanged={() => void refreshCadreABank(true)}
-      onNotificationsChanged={() => void refreshNotificationsData()}
+      onNotificationsChanged={() => void refreshNotificationsData(true)}
       onSetAdminToken={(nextToken) => {
         setAdminToken(nextToken);
         if (!nextToken) {

@@ -49,6 +49,20 @@ function sanitizeId(id: string): string {
   return id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) || 'doc_1';
 }
 
+export function computeProgressSignature(progress: UserProgress): string {
+  const entries = Object.values(progress.questionStats);
+  let totalAttempts = 0;
+  let totalCorrect = 0;
+  let latestIso = '';
+  for (const st of entries) {
+    totalAttempts += st.attempts;
+    totalCorrect += st.correct;
+    if (st.lastAttemptIso > latestIso) latestIso = st.lastAttemptIso;
+  }
+  const bookmarksKey = progress.bookmarks.slice(0, 200).join(',');
+  return `${entries.length}|${totalAttempts}|${totalCorrect}|${latestIso}|${bookmarksKey}`;
+}
+
 export async function pushProgressToCloud(
   uid: string,
   displayName: string,
@@ -196,7 +210,7 @@ export async function pullAndMergeCloudProgress(
   }
 
   try {
-    const attemptsQ = query(collection(db, 'users', uid, 'attempts'), limit(50));
+    const attemptsQ = query(collection(db, 'users', uid, 'attempts'), limit(30));
     const snap = await getDocs(attemptsQ);
     cloudAttempts = snap.docs.map((d) => {
       const data = d.data();
@@ -262,7 +276,7 @@ export function subscribeOpenChallenges(
   const q = query(
     collection(db, path),
     where('status', '==', 'open'),
-    limit(30)
+    limit(20)
   );
   return onSnapshot(
     q,
