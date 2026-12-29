@@ -1,0 +1,1150 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Candidate profile summary and bounded bookmarks synced across devices.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "bookmarks": {
+          "type": "array",
+          "description": "Bounded list of bookmarked question IDs (max 200)."
+        },
+        "totalMastered": {
+          "type": "integer"
+        },
+        "totalAttempted": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "bookmarks", "totalMastered", "totalAttempted", "updatedAt"]
+    },
+    "UserQuestionStats": {
+      "title": "UserQuestionStats",
+      "description": "Per-question mastery map for cloud synchronization.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stats": {
+          "type": "object",
+          "description": "Map of questionId to { attempts, correct, lastCorrect, lastAttemptIso }."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "stats", "updatedAt"]
+    },
+    "CloudExamAttempt": {
+      "title": "CloudExamAttempt",
+      "description": "Completed exam or quiz attempt stored under the candidate's private history.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["concours_blanc", "thematique", "rattrapage", "sprint", "defi"]
+        },
+        "examNumber": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "totalQuestions": {
+          "type": "integer"
+        },
+        "correctCount": {
+          "type": "integer"
+        },
+        "scoreOutOf20": {
+          "type": "number"
+        },
+        "durationSeconds": {
+          "type": "integer"
+        },
+        "questionIds": {
+          "type": "array"
+        },
+        "answers": {
+          "type": "object"
+        },
+        "dateIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "mode",
+        "examNumber",
+        "title",
+        "totalQuestions",
+        "correctCount",
+        "scoreOutOf20",
+        "durationSeconds",
+        "questionIds",
+        "answers",
+        "dateIso",
+        "createdAt"
+      ]
+    },
+    "Challenge": {
+      "title": "Challenge",
+      "description": "Shared candidate challenge based on a Concours Blanc or subject sprint.",
+      "type": "object",
+      "properties": {
+        "creatorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creatorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "examNumber": {
+          "type": "integer"
+        },
+        "subjectSlug": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "questionCount": {
+          "type": "integer"
+        },
+        "durationMinutes": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "closed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "creatorId",
+        "creatorName",
+        "title",
+        "examNumber",
+        "subjectSlug",
+        "questionCount",
+        "durationMinutes",
+        "status",
+        "createdAt"
+      ]
+    },
+    "ChallengeEntry": {
+      "title": "ChallengeEntry",
+      "description": "Candidate leaderboard submission for a specific challenge.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "challengeId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "candidateName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "correctCount": {
+          "type": "integer"
+        },
+        "totalQuestions": {
+          "type": "integer"
+        },
+        "scoreOutOf20": {
+          "type": "number"
+        },
+        "durationSeconds": {
+          "type": "integer"
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "challengeId",
+        "candidateName",
+        "correctCount",
+        "totalQuestions",
+        "scoreOutOf20",
+        "durationSeconds",
+        "submittedAt"
+      ]
+    },
+    "SaasAdminConfig": {
+      "title": "SaasAdminConfig",
+      "description": "Salted PBKDF2 hash configuration for the hidden SaaS admin dashboard PIN, readable only by the verified admin.",
+      "type": "object",
+      "properties": {
+        "pinSalt": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "pinHash": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 256
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["pinSalt", "pinHash", "updatedAt"]
+    },
+    "SaasAccessCode": {
+      "title": "SaasAccessCode",
+      "description": "Subscription access code (7-day trial as planMonths=0, or 6/12 months) managed by the admin and activated by candidates.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "planMonths": {
+          "type": "integer"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "candidateName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["available", "active", "revoked"]
+        },
+        "createdAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "activatedAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "expiresAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "revokedAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "lastAccessAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "planMonths",
+        "label",
+        "candidateName",
+        "status",
+        "createdAtIso",
+        "activatedAtIso",
+        "expiresAtIso",
+        "revokedAtIso",
+        "lastAccessAtIso",
+        "updatedAt"
+      ]
+    },
+    "ExamModule": {
+      "title": "ExamModule",
+      "description": "Metadata manifest and cache version for a scalable Concours+ question bank module (e.g. Concours Professionnels Cadre A).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "specialty": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "ministry": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "targetQuestionCount": {
+          "type": "integer"
+        },
+        "batchSize": {
+          "type": "integer"
+        },
+        "totalQuestions": {
+          "type": "integer"
+        },
+        "publishedQuestions": {
+          "type": "integer"
+        },
+        "totalBatches": {
+          "type": "integer"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "subjectCounts": {
+          "type": "object"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "code",
+        "title",
+        "specialty",
+        "ministry",
+        "targetQuestionCount",
+        "batchSize",
+        "totalQuestions",
+        "publishedQuestions",
+        "totalBatches",
+        "version",
+        "subjectCounts",
+        "updatedAtIso",
+        "updatedAt"
+      ]
+    },
+    "ModuleBatch": {
+      "title": "ModuleBatch",
+      "description": "Metadata record for an imported lot of up to 100 QCM questions inside a module.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "moduleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "batchNumber": {
+          "type": "integer"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "questionCount": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "draft"]
+        },
+        "subjects": {
+          "type": "object"
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "importedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "moduleId",
+        "batchNumber",
+        "label",
+        "questionCount",
+        "status",
+        "subjects",
+        "source",
+        "importedBy",
+        "createdAtIso",
+        "createdAt"
+      ]
+    },
+    "CadreAQuestion": {
+      "title": "CadreAQuestion",
+      "description": "Single-choice QCM with strictly 4 propositions (a, b, c, d), single correct answer, detailed correction, pedagogical explanation, and provenance metadata.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "moduleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "batchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderIndex": {
+          "type": "integer"
+        },
+        "subject": {
+          "type": "string",
+          "enum": [
+            "finances-publiques",
+            "comptabilite-publique",
+            "droit-budgetaire-fiscal",
+            "economie-generale",
+            "droit-administratif",
+            "gestion-financiere",
+            "marches-publics",
+            "institutions-bf-uemoa",
+            "actualite-eco-financiere"
+          ]
+        },
+        "chapter": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "question": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1200
+        },
+        "options": {
+          "type": "object",
+          "description": "Strictly 4 non-empty string keys: a, b, c, d."
+        },
+        "correctAnswer": {
+          "type": "string",
+          "enum": ["a", "b", "c", "d"]
+        },
+        "correction": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 2000
+        },
+        "explanation": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 2000
+        },
+        "keywords": {
+          "type": "array",
+          "description": "Bounded keyword list (max 10 items)."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["facile", "moyen", "difficile"]
+        },
+        "reference": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "sourceYear": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "provenance": {
+          "type": "string",
+          "enum": ["annale_authentique", "inspiree_annale", "pedagogique_ia"]
+        },
+        "validated": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "draft"]
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "moduleId",
+        "batchId",
+        "orderIndex",
+        "subject",
+        "chapter",
+        "question",
+        "options",
+        "correctAnswer",
+        "correction",
+        "explanation",
+        "keywords",
+        "difficulty",
+        "reference",
+        "sourceUrl",
+        "sourceYear",
+        "provenance",
+        "validated",
+        "status",
+        "createdAtIso",
+        "updatedAtIso",
+        "updatedAt"
+      ]
+    },
+    "CadreAUserProgress": {
+      "title": "CadreAUserProgress",
+      "description": "Private candidate favorites and per-question mastery map for the Cadre A module.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookmarks": {
+          "type": "array",
+          "description": "Bounded list of favorite Cadre A question IDs (max 300)."
+        },
+        "stats": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "bookmarks", "stats", "updatedAt"]
+    },
+    "CadreAUserAttempt": {
+      "title": "CadreAUserAttempt",
+      "description": "Completed Cadre A training or 2-hour mock exam attempt stored privately under the candidate.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["cadre_a_training", "cadre_a_exam"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "totalQuestions": {
+          "type": "integer"
+        },
+        "correctCount": {
+          "type": "integer"
+        },
+        "scoreOutOf20": {
+          "type": "number"
+        },
+        "durationSeconds": {
+          "type": "integer"
+        },
+        "questionIds": {
+          "type": "array"
+        },
+        "answers": {
+          "type": "object"
+        },
+        "dateIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "mode",
+        "title",
+        "totalQuestions",
+        "correctCount",
+        "scoreOutOf20",
+        "durationSeconds",
+        "questionIds",
+        "answers",
+        "dateIso",
+        "createdAt"
+      ]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Official concours news, daily announcements, or editorial alerts managed by the admin and shown to all candidates.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "body": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 1500
+        },
+        "category": {
+          "type": "string",
+          "enum": ["question_du_jour", "defi_quotidien", "rappel", "actualite"]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["normal", "important", "urgent"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "scheduled", "draft", "archived"]
+        },
+        "targetView": {
+          "type": "string",
+          "enum": ["dashboard", "daily-question", "daily-challenge", "review", "subjects", "exams", "cadre-a"]
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "publishAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "body",
+        "category",
+        "priority",
+        "status",
+        "targetView",
+        "sourceUrl",
+        "publishAtIso",
+        "createdBy",
+        "createdAtIso",
+        "updatedAt"
+      ]
+    },
+    "DailyContent": {
+      "title": "DailyContent",
+      "description": "Optional admin-curated override for the Question du jour and Défi quotidien on a given YYYY-MM-DD date key (Africa/Ouagadougou GMT+0).",
+      "type": "object",
+      "properties": {
+        "dateKey": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "dailyQuestionId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "dailyQuestionNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "challengeTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "challengeQuestionIds": {
+          "type": "array",
+          "description": "5 to 10 question IDs when manually curated."
+        },
+        "challengeDurationMinutes": {
+          "type": "integer"
+        },
+        "dailyQuestionPreview": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "dailyQuestionSubject": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "pushTitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "pushBody": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "pushSendHourGmt": {
+          "type": "integer"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "dateKey",
+        "dailyQuestionId",
+        "dailyQuestionNote",
+        "challengeTitle",
+        "challengeQuestionIds",
+        "challengeDurationMinutes",
+        "updatedBy",
+        "updatedAtIso",
+        "updatedAt"
+      ]
+    },
+    "NotificationSettings": {
+      "title": "NotificationSettings",
+      "description": "Global automation defaults configured by the administrator.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dailyQuestionEnabled": {
+          "type": "boolean"
+        },
+        "dailyChallengeEnabled": {
+          "type": "boolean"
+        },
+        "dailyChallengeCount": {
+          "type": "integer"
+        },
+        "dailyChallengeMinutes": {
+          "type": "integer"
+        },
+        "reminderEnabled": {
+          "type": "boolean"
+        },
+        "reminderHourGmt": {
+          "type": "integer"
+        },
+        "dailyDispatchHourGmt": {
+          "type": "integer"
+        },
+        "reminderInactivityDays": {
+          "type": "integer"
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "dailyQuestionEnabled",
+        "dailyChallengeEnabled",
+        "dailyChallengeCount",
+        "dailyChallengeMinutes",
+        "reminderEnabled",
+        "reminderHourGmt",
+        "dailyDispatchHourGmt",
+        "reminderInactivityDays",
+        "updatedAtIso",
+        "updatedAt"
+      ]
+    },
+    "PushSubscription": {
+      "title": "PushSubscription",
+      "description": "Web Push endpoint mirror stored under a SHA-256 endpoint hash; listable only by admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-:]+$"
+        },
+        "endpoint": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 600
+        },
+        "p256dh": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 240
+        },
+        "auth": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 120
+        },
+        "topics": {
+          "type": "array"
+        },
+        "reminderHourGmt": {
+          "type": "integer"
+        },
+        "followUpEnabled": {
+          "type": "boolean"
+        },
+        "followUpHourGmt": {
+          "type": "integer"
+        },
+        "activeDays": {
+          "type": "array",
+          "description": "Bounded list of weekday numbers 0..6 (max 7)."
+        },
+        "lastDailyAnsweredDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "snoozeUntilIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "candidateLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "endpoint",
+        "p256dh",
+        "auth",
+        "topics",
+        "reminderHourGmt",
+        "candidateLabel",
+        "updatedAtIso",
+        "updatedAt"
+      ]
+    },
+    "ScheduledReminder": {
+      "title": "ScheduledReminder",
+      "description": "Personal scheduled revision reminder belonging strictly to one user, dispatched via Web Push when due.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "remindAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "recurrence": {
+          "type": "string",
+          "enum": ["none", "daily", "weekly"]
+        },
+        "notified": {
+          "type": "boolean"
+        },
+        "notifiedAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "title",
+        "body",
+        "remindAtIso",
+        "recurrence",
+        "notified",
+        "notifiedAtIso",
+        "completed",
+        "url",
+        "createdAtIso",
+        "updatedAtIso",
+        "updatedAt"
+      ]
+    },
+    "CgPublicationConfig": {
+      "title": "CgPublicationConfig",
+      "description": "Single-document publication manifest storing unpublished Culture Générale QCM IDs for zero-overhead admin filtering.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unpublishedIds": {
+          "type": "array",
+          "description": "Bounded list of unpublished Culture Générale QCM IDs (max 1200)."
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "unpublishedIds", "updatedAtIso", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private candidate profile and bounded bookmarks."
+    },
+    "/users/{userId}/stats/{statDocId}": {
+      "schema": { "$ref": "#/entities/UserQuestionStats" },
+      "description": "Per-question mastery map for multi-device sync."
+    },
+    "/users/{userId}/attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/CloudExamAttempt" },
+      "description": "Candidate's completed exam and quiz attempts."
+    },
+    "/challenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/Challenge" },
+      "description": "Publicly listable candidate challenges when status is open."
+    },
+    "/challenges/{challengeId}/entries/{entryId}": {
+      "schema": { "$ref": "#/entities/ChallengeEntry" },
+      "description": "Candidate score submissions for a challenge (entryId == uid)."
+    },
+    "/saas_admin/{docId}": {
+      "schema": { "$ref": "#/entities/SaasAdminConfig" },
+      "description": "Private admin PIN hash configuration accessible only to the verified admin account."
+    },
+    "/saas_codes/{codeId}": {
+      "schema": { "$ref": "#/entities/SaasAccessCode" },
+      "description": "SaaS subscription access codes (6m / 12m), listable/manageable only by admin and redeemable by exact code."
+    },
+    "/modules/{moduleId}": {
+      "schema": { "$ref": "#/entities/ExamModule" },
+      "description": "Question bank module manifest and cache version (e.g. cadre-a-asf-it). Writable only by admin."
+    },
+    "/modules/{moduleId}/batches/{batchId}": {
+      "schema": { "$ref": "#/entities/ModuleBatch" },
+      "description": "Lot metadata for batch imports of up to 100 QCM. Manageable only by admin."
+    },
+    "/modules/{moduleId}/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/CadreAQuestion" },
+      "description": "Individual QCM questions (4 choices, 1 answer, explanation). Published items readable by learners; full CRUD by admin only."
+    },
+    "/users/{userId}/cadre_a_progress/{docId}": {
+      "schema": { "$ref": "#/entities/CadreAUserProgress" },
+      "description": "Private candidate bookmarks and mastery stats for the Cadre A module."
+    },
+    "/users/{userId}/cadre_a_attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/CadreAUserAttempt" },
+      "description": "Private candidate history of Cadre A training and 2-hour mock exam attempts."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Official concours news and announcements. Published items readable by candidates; full CRUD by admin only."
+    },
+    "/daily_content/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyContent" },
+      "description": "Optional admin-curated override for the Question du jour and Défi quotidien keyed by YYYY-MM-DD."
+    },
+    "/notification_settings/{docId}": {
+      "schema": { "$ref": "#/entities/NotificationSettings" },
+      "description": "Global notification schedule and defaults. Readable by candidates; writable only by admin."
+    },
+    "/push_subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/PushSubscription" },
+      "description": "Web Push subscriptions keyed by SHA-256 endpoint hash (unique endpoint). Each user can only read/write their own rows; admins can audit/broadcast."
+    },
+    "/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/ScheduledReminder" },
+      "description": "Personal scheduled revision reminders owned strictly by userId, dispatched by Web Push when due."
+    },
+    "/cg_config/{docId}": {
+      "schema": { "$ref": "#/entities/CgPublicationConfig" },
+      "description": "Single-document publication manifest for the Culture Générale 1000 QCM module. Readable by candidates; writable only by admin."
+    }
+  }
+}
